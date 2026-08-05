@@ -1,0 +1,9 @@
+.build/
+.swiftpm/
+*.p8
+dixmix-signed
+spike0/
+dixmix/build/
+dixmix/DerivedData/
+*.xcarchive
+.DS_Store
