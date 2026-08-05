@@ -141,8 +141,8 @@ struct Dixmix: AsyncParsableCommand {
         """,
         version: "0.2.0",
         subcommands: [
-            LibraryCommand.self, DiscoverCommand.self, BuildCommand.self,
-            WeeklyCommand.self, PruneCommand.self,
+            LibraryCommand.self, DiscoverCommand.self, CandidatesCommand.self,
+            BuildCommand.self, WeeklyCommand.self, PruneCommand.self,
         ]
     )
 }

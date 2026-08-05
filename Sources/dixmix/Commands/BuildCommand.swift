@@ -22,6 +22,9 @@ struct BuildCommand: DixmixCommand {
     @Option(name: .long, help: "Read discovery candidates from a file (from `discover --json`) instead of discovering fresh.")
     var candidates: String?
 
+    @Option(name: .long, help: "Write these exact tracks, in this order, instead of blending lanes. Bypasses selection entirely; see SelectionDocument.")
+    var selection: String?
+
     @Option(name: .long, help: "Limit build to a single mix (exact name).")
     var mix: String?
 
@@ -34,16 +37,7 @@ struct BuildCommand: DixmixCommand {
         let prefix = curation.resolvedPrefix
         let seed = curation.resolvedRotationSeed
 
-        let tracks = try loadTracks(snapshot: snapshot)
-        let discovery = try await resolveDiscovery(tracks: tracks)
-
-        var plans = MixBuilder(
-            tracks: tracks,
-            discovery: discovery.mixes,
-            newRatio: curation.newRatio,
-            familiarRotation: curation.familiarRotation,
-            rotationSeed: seed
-        ).plans()
+        var plans = try await resolvePlans(seed: seed)
         if let mix { plans = plans.filter { $0.mix == mix } }
 
         var committed: [PlaylistCommitResult]? = nil
@@ -73,6 +67,48 @@ struct BuildCommand: DixmixCommand {
         } else {
             printSummary(result)
         }
+    }
+
+    /// Take the plans from a curated selection if one was supplied, otherwise
+    /// generate them: read the library, get candidates, blend the lanes.
+    ///
+    /// A selection short-circuits both the library read and discovery — it
+    /// already names every track, so there is nothing left to choose and no
+    /// reason to spend the requests.
+    private func resolvePlans(seed: String) async throws -> [MixPlan] {
+        if let selection {
+            Log.info("Loading curated selection from \(selection)")
+            let doc = try JSON.loadExternal(SelectionDocument.self, from: selection)
+            let known = Set(Buckets.mixOrder)
+            if let bad = doc.mixes.first(where: { !known.contains($0.mix) }) {
+                throw DixmixError(
+                    code: "unknown_mix",
+                    message: "selection names unknown mix '\(bad.mix)'; expected one of "
+                        + Buckets.mixOrder.joined(separator: ", ")
+                )
+            }
+            if let empty = doc.mixes.first(where: { $0.tracks.isEmpty }) {
+                throw DixmixError(
+                    code: "empty_selection",
+                    message: "selection for '\(empty.mix)' has no tracks; omit the mix "
+                        + "entirely to leave its playlist untouched"
+                )
+            }
+            let plans = MixBuilder.plans(from: doc)
+            Log.info("Curated selection: \(plans.count) mix(es), "
+                + plans.map { "\($0.mix) \($0.counts.total)" }.joined(separator: ", "))
+            return plans
+        }
+
+        let tracks = try loadTracks(snapshot: snapshot)
+        let discovery = try await resolveDiscovery(tracks: tracks)
+        return MixBuilder(
+            tracks: tracks,
+            discovery: discovery.mixes,
+            newRatio: curation.newRatio,
+            familiarRotation: curation.familiarRotation,
+            rotationSeed: seed
+        ).plans()
     }
 
     /// Load discovery from a file, or run the engine fresh.

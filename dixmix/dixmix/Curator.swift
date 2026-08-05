@@ -62,6 +62,54 @@ struct Curator {
         return buildResult(taxonomy, ratio, seed, dryRun, plans, committed, note)
     }
 
+    /// Write an explicitly curated selection: these tracks, in this order.
+    ///
+    /// Neither the library nor the catalogue is consulted for *selection* — the
+    /// caller has already decided. Only the parts that genuinely need code run:
+    /// resolving names to catalogue song IDs, removing the previous same-name
+    /// playlist, and writing the ordered list. This is the write path for a
+    /// curatorial decision made by something other than ``MixBuilder``.
+    func buildFromSelection(
+        _ selection: SelectionDocument, dryRun: Bool
+    ) async throws -> BuildResult {
+        let taxonomy = try loadTaxonomy()
+        let known = Set(taxonomy.mixOrder)
+        if let bad = selection.mixes.first(where: { !known.contains($0.mix) }) {
+            throw DixmixError(
+                code: "unknown_mix",
+                message: "selection names unknown mix '\(bad.mix)'; expected one of "
+                    + taxonomy.mixOrder.joined(separator: ", ")
+            )
+        }
+        if let empty = selection.mixes.first(where: { $0.tracks.isEmpty }) {
+            throw DixmixError(
+                code: "empty_selection",
+                message: "selection for '\(empty.mix)' has no tracks; omit the mix "
+                    + "entirely to leave its playlist untouched"
+            )
+        }
+        let plans = MixBuilder.plans(from: selection, taxonomy: taxonomy)
+        guard !plans.isEmpty else {
+            throw DixmixError(code: "empty_selection", message: "selection names no mixes")
+        }
+
+        var committed: [PlaylistCommitResult]? = nil
+        var note: String? = nil
+        if !dryRun {
+            try await MusicAccess.ensureAuthorized()
+            committed = await commitPlans(plans, client: MusicAPIClient(), playlist: taxonomy.playlist)
+        } else {
+            note = "Dry run: no writes and no network. Tracks supplied without a "
+                + "catalog_id are NOT resolved here — that happens at commit time."
+        }
+        // A curated build has no ratio or rotation of its own; the recorded
+        // values are the config defaults and describe nothing that was applied.
+        return buildResult(
+            taxonomy, taxonomy.tuning.defaultNewRatio, currentRotationSeed(),
+            dryRun, plans, committed, note
+        )
+    }
+
     /// The full pipeline: library → discover → build/commit.
     func weekly(newRatio: Double?, dryRun: Bool, rotationSeed: String? = nil) async throws -> WeeklyResult {
         let taxonomy = try loadTaxonomy()

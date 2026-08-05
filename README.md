@@ -4,6 +4,18 @@ An **agent-friendly** Apple Music curator CLI for macOS — a native Swift port 
 proven Python prototype. It reads your local library, discovers catalogue
 candidates, and builds five blended "daily-mix" playlists.
 
+Two things can do the choosing:
+
+- **the built-in builder** — fast, deterministic, free, and rule-bound. Blends
+  three lanes by fixed ratios and per-artist caps.
+- **anything else** — `dixmix candidates` emits the menu, `dixmix build
+  --selection` writes back whatever was chosen. `scripts/weekly-curated.sh`
+  wires a model into that seam; see [Curated builds](#curated-builds).
+
+The builder is the fallback, not the ceiling. It has no notion of running order,
+of two songs sounding alike, or of an artist's aliases — the things curation is
+mostly about.
+
 Everything is designed to be driven by another program: **every command speaks
 `--json` on stdout, keeps all human/progress text on stderr, and returns
 meaningful exit codes** (0 on success; non-zero with a JSON error object on
@@ -56,6 +68,24 @@ dixmix discover --snapshot snapshot.json --json # reuse a snapshot
 dixmix discover --mix "Modern Country" --json   # single mix
 ```
 
+### `dixmix candidates`
+Emit the per-mix **menu** — everything eligible for a playlist, not just what's
+new. `discover` answers "what's new that I don't own"; this answers "what could
+go on this playlist at all", which is what something doing the choosing needs.
+
+```
+dixmix candidates --json > menu.json
+dixmix candidates --familiar-pool 80 --json      # offer more library tracks
+dixmix candidates --discovery-file cands.json --json   # reuse a discover run
+```
+
+Each mix gets `familiar_pool` (library tracks with play/skip/rating signals),
+`known_new_pool`, and `new_artist_pool` (both with `catalog_id`), plus
+`distinct_artists` — the ceiling on how varied any playlist built from that menu
+can be. The familiar pool arrives already rotated for the week: a curator is
+stateless week to week and can't know what it picked last Friday, so if the menu
+were a fixed top-N the playlists would ossify however well it chose.
+
 ### `dixmix build`
 Blend the mixes and (unless `--dry-run`) write "&lt;prefix&gt; · &lt;name&gt;" library
 playlists. `--dry-run` needs only the developer token; committing needs a Music
@@ -68,7 +98,55 @@ dixmix build --playlist-prefix dix-mix --json   # write "dix-mix · <name>"
 dixmix build --familiar-rotation 0 --json       # freeze the familiar lane
 dixmix build --snapshot snap.json --candidates cands.json --json
 dixmix build --mix "Hip-Hop & Soul" --json
+dixmix build --selection sel.json --json         # write an external choice
 ```
+
+## Curated builds
+
+`--selection` is the write path for a decision made outside the builder. It
+takes a document naming tracks per mix, in order, and writes exactly that —
+nothing added, dropped, or reordered:
+
+```json
+{ "mixes": [ { "mix": "Modern Country", "tracks": [
+    { "artist": "Zach Bryan", "name": "Something in the Orange",
+      "source": "familiar", "via": "opens well" },
+    { "artist": "Turnpike Troubadours", "name": "Every Girl",
+      "catalog_id": "1440899785", "source": "known_new" }
+] } ] }
+```
+
+Only `artist` and `name` are required; `catalog_id` (carried by every
+`candidates` entry) skips a catalogue search and guarantees the right song.
+`source` is reporting only. A mix you omit is left untouched; a mix you include
+replaces that playlist wholesale. Unresolvable tracks are skipped and counted in
+`familiar_unmatched`.
+
+`scripts/weekly-curated.sh` is the assembled pipeline — `candidates` → `claude
+-p` → `build --selection` — with every intermediate JSON kept under
+`~/music-curator/runs/<timestamp>/` and a fallback to `dixmix weekly` if the
+model step fails for any reason. The taste instructions live in
+`scripts/curate-prompt.md`; edit that file to change what "good" means.
+
+**Install it outside `~/Documents`.** That directory — along with `~/Desktop` and
+`~/Downloads` — is TCC-protected, and a LaunchAgent without Full Disk Access
+cannot read files there. Pointing launchd at a script in the repo fails with
+`/bin/zsh: can't open input file` and exit 127 *before the script runs*, so
+nothing reaches the log except that one line. Copy both files to a plain path
+next to the binary:
+
+```bash
+cp scripts/weekly-curated.sh scripts/curate-prompt.md ~/bin/
+chmod +x ~/bin/weekly-curated.sh
+```
+
+The script finds its prompt via `${0:A:h}`, so the two must stay together.
+Overrides: `DIXMIX_BIN`, `DIXMIX_PROMPT`, `DIXMIX_WORK_DIR`, `DIXMIX_MODEL`,
+`DIXMIX_PLAYLIST_PREFIX`. The LaunchAgent must also set `PATH` to include
+`~/.local/bin`, where `claude` lives — launchd's default `PATH` does not.
+
+The same seam is on the MCP server as `build_from_selection`, so an interactive
+client can run discover → decide → write without touching the CLI.
 
 ### `dixmix weekly`
 The full pipeline: library → discover → build (commits by default).
@@ -100,6 +178,39 @@ The separator (`·`) is fixed — cleanup and `prune` match on the
 `"<prefix> · "` stem. Renaming the prefix does **not** rename existing
 playlists: the old ones simply stop being rebuilt, so follow a rename with
 `dixmix prune --prefix <old> --confirm`.
+
+## Artist spread
+
+Lanes are filled by round-robin over artists, not by taking the first N. The
+candidate pools arrive grouped by the seed that produced them, so `prefix(n)`
+took one artist's whole block — measured on the 2026-W31 run, the five mixes
+averaged 19.4 distinct artists and a worst-offender count of 7.8 per 34-track
+playlist.
+
+A hard per-artist cap is the obvious fix and the wrong one: it leaves the lane
+short exactly when the pool is weakest. `spread` instead makes repeated passes,
+each taking at most one track per artist and only from the artists used least so
+far, so a second track by an artist is never taken while a first-time artist is
+still available; it degrades to a plain cap only when the pool genuinely runs out
+of variety. One ledger is shared across all three lanes of a mix, so an artist
+spent on the familiar half is deprioritized in the discovery lanes rather than
+counted separately.
+
+Artists are compared on their *lead credit* (`Text.primaryArtist`), so `Turnpike
+Troubadours & Sierra Hull` counts as Turnpike Troubadours and `Cody Johnson &
+Luke Combs` as Cody Johnson. This over-merges — `Shane Smith & the Saints`
+collapses to `Shane Smith` — which is the deliberate side of the trade: a false
+merge only spreads two acts further apart than necessary, a false split puts
+eight of one artist on a playlist. Aliases (`Makaveli` vs `2Pac`) still slip
+through; nothing short of an identity graph catches those.
+
+Same pools, same week, measured three ways:
+
+| | distinct artists / mix | worst single artist |
+|---|---|---|
+| `prefix(n)` (was) | 19.4 | 7.8 |
+| `spread` | 25.2 | 2.8 |
+| model-curated | 24 | 2 |
 
 ## Familiar-lane rotation
 
@@ -154,6 +265,16 @@ library was recording dixmix's own suggestions and reading them back as taste.
 Both lanes also over-fetch (`topSongsLookup`) and then keep the first N *unowned*
 results, so a seed whose popular tracks are all already in the library still
 contributes instead of returning nothing.
+
+**Deep pools aren't varied pools.** Fixing the dry lanes exposed the next
+problem. Asking 5 seeds for 8 catalogue gaps each fills the pool, but fills it in
+contiguous per-artist blocks: on the 2026-W31 run `known_new` held 16–43
+candidates drawn from **4–5 distinct artists**. Since the builder took the first
+N, one artist took the whole lane — Russell Dickerson ×8 and 2Pac ×8 were entire
+`known_new` lanes. Discovery now asks *more* artists for *fewer* songs each
+(`seedsPerMix` 5→12, `topSongsPerSeed` 8→3, `similarPerMix` 8→16), because no
+selection strategy can produce a varied lane from a pool that isn't varied. The
+extra requests are self-paced at 5/s and cost wall-clock, not reliability.
 
 Combined effect on one live run, same library, same week:
 
@@ -266,6 +387,10 @@ against an old file behaves exactly as it did.
   "note": null
 }
 ```
+A curated build (`--selection`) adds an `order` array per mix — the running order
+as supplied — and the three lanes become a by-source grouping for reporting only.
+Generated builds omit the key entirely, so their output is unchanged.
+
 The `mixes` array is the pure plan (no network). `playlist_prefix`,
 `familiar_rotation`, and `rotation_seed` record the settings this build ran
 with — enough to reproduce it exactly. `playlists` records the actual writes and
@@ -417,6 +542,15 @@ runs succeed.
   "Hard Rock & Metal", Kevin Gates and Post Malone out of "Rock & Alternative",
   Five Finger Death Punch out of "Hip-Hop & Soul", and Rascal Flatts' "Life Is a
   Highway" — tagged Soundtrack/Disney/Children's Music — out of "Modern Country".
+- **Where the code stops.** Reading the library, fetching candidates, resolving
+  names to catalogue IDs, deleting the previous playlist, and writing the ordered
+  list are all mechanical and stay in Swift. *Which* 34 tracks, and in what
+  order, is a judgment, and encoding judgment as constants is a ladder with no
+  top: `maxPerArtistFamiliar = 2` begs for "don't open on a deep cut", which begs
+  for "don't stack two ballads", each another number in `Config`. `candidates` +
+  `build --selection` is the seam where that stops — the builder remains as the
+  deterministic fallback, and anything better can take the wheel without
+  reimplementing the plumbing.
 - **Determinism.** Seed selection and similar-artist voting add an explicit name
   tiebreak (the Python version leaned on dict insertion order), and mixes are
   always emitted in `MIX_ORDER`, so JSON shapes and ordering are stable across

@@ -34,10 +34,15 @@ final class DixmixMCPDelegate: MCPDelegate {
         • discover — per-mix candidate songs NOT already owned: new releases and \
           catalogue gaps from artists you know, plus top songs from similar \
           new-to-you artists (read-only).
-        • build — assemble the five mixes (~50% familiar / 25% new-from-known / \
-          25% new-artist, tunable via new_ratio) and, unless dry_run, WRITE them \
-          as library playlists.
+        • build — assemble the five mixes BY RULE (~50% familiar / 25% \
+          new-from-known / 25% new-artist, tunable via new_ratio) and, unless \
+          dry_run, WRITE them as library playlists.
         • weekly — the full pipeline: library → discover → build/write.
+        • build_from_selection — write the exact tracks you choose, in your \
+          order. Prefer this when you have been asked to curate rather than to \
+          run the pipeline: `build` and `weekly` apply fixed heuristics and \
+          discard any judgment of yours, whereas this writes your list verbatim. \
+          The intended shape is discover → decide → build_from_selection.
 
         • get_config / reset_config — inspect or reset the user's taste config \
           (mix taxonomy + tuning). Editing is via the file at the path returned \
@@ -49,8 +54,8 @@ final class DixmixMCPDelegate: MCPDelegate {
           the heavily-skipped), which also feeds Apple's own For You. \
           apply_ratings defaults to dry_run:true.
 
-        build, weekly, restore_backup, reset_config, and a non-dry-run \
-        apply_ratings MODIFY user state. The \
+        build, build_from_selection, weekly, restore_backup, reset_config, and a \
+        non-dry-run apply_ratings MODIFY user state. The \
         first such call prompts the user locally (Allow Once / Always Allow / \
         Deny); if denied, surface the error rather than retrying. Prefer \
         dry_run:true first to preview without writing.
@@ -136,6 +141,73 @@ final class DixmixMCPDelegate: MCPDelegate {
                             "description": .string("If true, return the plan without writing playlists and without prompting for approval (default false)."),
                         ]),
                     ]),
+                ]),
+            ]),
+            .object([
+                "name": .string("build_from_selection"),
+                "description": .string("""
+                    Write playlists from tracks YOU chose, in the order you give them. \
+                    This is the curation seam: `build` and `weekly` pick tracks by fixed \
+                    rules (top play counts, per-artist caps, a 50/25/25 lane blend) and \
+                    ignore any judgment you might have; this tool writes exactly the \
+                    list you supply and nothing else. Typical use: call `discover` to \
+                    see candidates, decide which belong together and in what running \
+                    order, then pass them here. Only `artist` and `name` are required \
+                    per track — pass `catalog_id` when you have one (candidates from \
+                    `discover` carry it) to skip a catalogue search and guarantee the \
+                    right song. Tracks that can't be resolved are skipped and counted. \
+                    A mix you omit is left untouched; a mix you include REPLACES that \
+                    playlist wholesale. MUTATING and gated — prompts for approval. \
+                    Use dry_run:true to preview.
+                    """),
+                "annotations": annotations(readOnly: false, destructive: true, openWorld: true),
+                "inputSchema": .object([
+                    "type": .string("object"),
+                    "properties": .object([
+                        "mixes": .object([
+                            "type": .string("array"),
+                            "description": .string("One entry per playlist to write. Omit a mix to leave it alone."),
+                            "items": .object([
+                                "type": .string("object"),
+                                "properties": .object([
+                                    "mix": .object([
+                                        "type": .string("string"),
+                                        "description": .string("Exact mix name (see get_config for the list)."),
+                                    ]),
+                                    "tracks": .object([
+                                        "type": .string("array"),
+                                        "description": .string("The playlist, in running order."),
+                                        "items": .object([
+                                            "type": .string("object"),
+                                            "properties": .object([
+                                                "artist": .object(["type": .string("string")]),
+                                                "name": .object(["type": .string("string"), "description": .string("Song title.")]),
+                                                "catalog_id": .object([
+                                                    "type": .string("string"),
+                                                    "description": .string("Apple Music catalogue song id, when known. Skips the search."),
+                                                ]),
+                                                "source": .object([
+                                                    "type": .string("string"),
+                                                    "description": .string("familiar | known_new | new_artist — reporting only."),
+                                                ]),
+                                                "via": .object([
+                                                    "type": .string("string"),
+                                                    "description": .string("Why this track was chosen. Free text, echoed back."),
+                                                ]),
+                                            ]),
+                                            "required": .array([.string("artist"), .string("name")]),
+                                        ]),
+                                    ]),
+                                ]),
+                                "required": .array([.string("mix"), .string("tracks")]),
+                            ]),
+                        ]),
+                        "dry_run": .object([
+                            "type": .string("boolean"),
+                            "description": .string("If true, report what would be written without writing and without prompting (default false)."),
+                        ]),
+                    ]),
+                    "required": .array([.string("mixes")]),
                 ]),
             ]),
             .object([
@@ -227,6 +299,7 @@ final class DixmixMCPDelegate: MCPDelegate {
         case "library_stats":    return try await libraryStats(args: args)
         case "discover":         return try await discover(args: args)
         case "build":            return try await build(args: args)
+        case "build_from_selection": return try await buildFromSelection(args: args)
         case "weekly":           return try await weekly(args: args)
         case "get_config":       return try getConfig()
         case "reset_config":     return try await resetConfig()
@@ -324,6 +397,40 @@ final class DixmixMCPDelegate: MCPDelegate {
         }
         do {
             let result = try await curator.build(mix: mix, newRatio: newRatio, dryRun: dryRun)
+            return try result.toolResult(text: buildSummary(result))
+        } catch let error as DixmixError {
+            throw mcpError(error)
+        }
+    }
+
+    // MARK: - build_from_selection (mutating)
+
+    private func buildFromSelection(args: [String: JSONValue]) async throws -> JSONValue {
+        guard let mixesArg = args["mixes"], case .array(let raw) = mixesArg, !raw.isEmpty else {
+            throw MCPToolError.invalidArguments(
+                "`mixes` is required and must be a non-empty array of {mix, tracks}")
+        }
+        // JSONValue is Codable, so the arg round-trips into the selection model
+        // rather than being unpacked case by case. A plain decoder is used
+        // deliberately — SelectionTrack declares its own snake_case keys.
+        let selection: SelectionDocument
+        do {
+            let data = try JSONEncoder().encode(mixesArg)
+            let mixes = try JSONDecoder().decode([SelectionMix].self, from: data)
+            selection = SelectionDocument(generated: nowISO(), mixes: mixes)
+        } catch {
+            throw MCPToolError.invalidArguments(
+                "could not read `mixes`: \(error.localizedDescription). Each entry needs "
+                    + "{mix: string, tracks: [{artist, name}]}.")
+        }
+
+        let dryRun = boolArg(args["dry_run"]) ?? false
+        if !dryRun {
+            let names = selection.mixes.map(\.mix).joined(separator: ", ")
+            try await requireWriteApproval(action: "replace these dixmix playlists: \(names)")
+        }
+        do {
+            let result = try await curator.buildFromSelection(selection, dryRun: dryRun)
             return try result.toolResult(text: buildSummary(result))
         } catch let error as DixmixError {
             throw mcpError(error)

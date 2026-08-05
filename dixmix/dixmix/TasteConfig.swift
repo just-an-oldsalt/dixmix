@@ -264,10 +264,13 @@ struct TasteConfig: Codable, Sendable {
             maxPerArtistNew: 1,
             minPlaysFamiliar: 3,
             defaultNewRatio: 0.5,
-            seedsPerMix: 5,
-            topSongsPerSeed: 8,
+            // Breadth over depth: many artists asked for a few songs each, not a
+            // few artists asked for many. The old 5×8 / 8×2 shape built pools of
+            // 16–43 candidates from only 4–5 distinct artists.
+            seedsPerMix: 12,
+            topSongsPerSeed: 3,
             latestTracksPerSeed: 2,
-            similarPerMix: 8,
+            similarPerMix: 16,
             songsPerSimilar: 2,
             similarLookup: 12,
             topSongsLookup: 20

@@ -145,6 +145,73 @@ struct MixPlan: Codable, Sendable {
     let familiar: [PlanEntry]
     let knownNew: [PlanEntry]
     let newArtist: [PlanEntry]
+
+    /// An explicit running order for the playlist, when one was supplied rather
+    /// than generated — see ``SelectionDocument``.
+    ///
+    /// ``MixBuilder`` blends by lane and has no opinion about sequencing, so a
+    /// generated plan leaves this nil and is written familiar-then-known_new-
+    /// then-new_artist. A curated plan does have an opinion (that's most of what
+    /// curating *is*), so its order is carried separately and the three lanes
+    /// become a by-source grouping for reporting only. Nil encodes as an absent
+    /// key, so generated output is unchanged.
+    let order: [PlanEntry]?
+
+    /// The playlist in the order it should be written.
+    var ordered: [PlanEntry] { order ?? (familiar + knownNew + newArtist) }
+}
+
+// MARK: - Curated selection
+
+/// One track in a curated selection. Everything but `artist` and `name` is
+/// optional: a curator that only knows "this song by this artist" produces a
+/// valid entry, and commit-time catalogue resolution fills in the rest.
+///
+/// Keys are declared explicitly and this type is read with a **plain** decoder
+/// (see ``JSON/loadExternal(_:from:)``) rather than the `convertFromSnakeCase`
+/// one used for dixmix's own files. That strategy is not the inverse of
+/// `convertToSnakeCase`: it maps `catalog_id` to `catalogId`, which does not
+/// match a property named `catalogID`, so every supplied catalogue ID would
+/// silently decode as nil and be re-searched. This file format is authored by
+/// other programs, so it is pinned here instead of inherited from a strategy.
+struct SelectionTrack: Codable, Sendable {
+    let artist: String
+    let name: String
+    /// Apple Music catalogue song ID, when the curator had one (e.g. it came
+    /// straight from `discover`). Skips the catalogue search at commit time.
+    let catalogID: String?
+    /// Local library persistent ID, informational only.
+    let persistentId: String?
+    /// `"familiar"`, `"known_new"`, or `"new_artist"`. Only affects reporting;
+    /// inferred from whether a `catalog_id` is present when omitted.
+    let source: String?
+    /// Free-text provenance, echoed into the build result.
+    let via: String?
+
+    enum CodingKeys: String, CodingKey {
+        case artist, name, source, via
+        case catalogID = "catalog_id"
+        case persistentId = "persistent_id"
+    }
+}
+
+/// One mix's curated running order.
+struct SelectionMix: Codable, Sendable {
+    let mix: String
+    let tracks: [SelectionTrack]
+}
+
+/// An externally-supplied playlist selection — the write path for a curatorial
+/// decision made outside the deterministic builder.
+///
+/// `discover` proposes candidates and `build` picks from them by rule; this is
+/// the seam that lets something else do the picking (a model, a script, a human
+/// editing JSON) and still get the resolve-and-commit machinery, which is the
+/// part that genuinely needs code: catalogue ID resolution, playlist cleanup via
+/// Apple Events, and the ordered write.
+struct SelectionDocument: Codable, Sendable {
+    let generated: String?
+    let mixes: [SelectionMix]
 }
 
 /// What happened when dixmix removed the previous build's playlist before
