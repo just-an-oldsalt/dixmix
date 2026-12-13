@@ -16,7 +16,11 @@ set -euo pipefail
 
 source "$(dirname "$0")/lib/common.sh"
 
-VERSION="$(resolve_version "${1:?usage: $0 VERSION (e.g. 0.2.0)})"
+if [[ $# -lt 1 ]]; then
+  echo "usage: $0 VERSION   example: $0 0.2.0" >&2
+  exit 1
+fi
+VERSION="$(resolve_version "$1")"
 require_repo_root
 require_version_match "$VERSION"
 
