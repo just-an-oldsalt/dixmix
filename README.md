@@ -41,5 +41,5 @@ MIT — see [LICENSE](LICENSE).
 <details>
 <summary>Developers &amp; other AI tools</summary>
 
-See [AGENTS.md](AGENTS.md) for the `--json` command reference. See [CONTRIBUTING.md](CONTRIBUTING.md) to build from source.
+See [AGENTS.md](AGENTS.md) for the `--json` command reference. See [CONTRIBUTING.md](CONTRIBUTING.md) to build from source. [Grok cloud vs Mac](docs/grok-cloud-and-apple-music.md) explains why a Mac (or local exec) is required.
 </details>
