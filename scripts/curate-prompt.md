@@ -1,4 +1,4 @@
-You are curating five weekly Apple Music playlists from a candidate menu.
+You are curating four weekly Apple Music playlists from a candidate menu.
 
 The JSON after the `---CANDIDATES---` line below is the menu. For each mix it gives
 you three pools:
