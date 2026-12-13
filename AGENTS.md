@@ -1,65 +1,57 @@
 # dixmix — notes for AI agents
 
-dixmix is a **local macOS CLI**. Your runtime executes shell commands on the user's Mac (Grok Bot “on this computer”, Claude Code, scripts, etc.). You do not embed MusicKit yourself — you call `dixmix` with **`--json`** and parse stdout.
+dixmix is a **local macOS CLI**. Your runtime runs shell commands on the user’s Mac (Grok Bot “on this computer”, Claude Code, scripts). Call `dixmix` with **`--json`** and parse stdout.
 
-## Binary
-
-- Release: install from GitHub Releases, or `swift build -c release` → `.build/release/dixmix`
-- Credentials: `DIXMIX_TEAM_ID`, `DIXMIX_KEY_ID`, `DIXMIX_KEY_PATH` (see README)
-
-Run `./scripts/test.sh` after changing Swift code.
+Users who install the **[GitHub Release](https://github.com/just-an-oldsalt/dixmix/releases/latest)** do not configure MusicKit keys; the shipped binary is built for that. If the binary was compiled from source without a release pipeline, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## JSON contract
 
-- Pass **`--json`** on every invocation you automate.
-- **Stdout:** one JSON document (success) or `{ "error": { "code", "message" } }` (failure).
-- **Stderr:** progress and human messages — ignore for parsing.
+- **`--json`** on every automated invocation.
+- **Stdout:** one JSON document, or `{ "error": { "code", "message" } }` on failure.
+- **Stderr:** progress only.
 - **Exit code:** `0` ok, non-zero on error.
 
 ## Commands
 
 ### `dixmix library [--summary] --json`
 
-Reads the local Music library via iTunesLibrary. Without `--summary`, includes the full track list. With `--summary`, only totals and taste profile (top genres/artists).
-
-Use this to answer “what does the user play?”, “what genres?”, “what's lightly played?”.
+Local Music library (iTunesLibrary): tracks, play counts, genres. `--summary` omits the full track list and keeps totals + taste profile.
 
 ### `dixmix search <term> [--limit N] --json`
 
-Catalogue search (developer token only). Returns song and artist hits with **catalogue IDs** — use those IDs for playlist and library writes.
+Apple Music catalogue search. Returns song/artist hits with **ids** for playlist and library writes.
 
 ### `dixmix playlist … --json`
 
 | Subcommand | Purpose |
 |------------|---------|
-| `list` | Library playlists (name + id) |
-| `create --name X [--description D] [--song-ids a,b,c]` | New playlist |
-| `set-tracks --name X --song-ids a,b,c` | Replace: delete same-named playlists, create fresh (idempotent refresh) |
-| `set-tracks … --dry-run` | Plan only |
-| `delete --name X --confirm` | Delete all user playlists with exact name (Music.app) |
-| `add-to-library --song-ids a,b,c` | Add catalogue songs to the user's library |
+| `list` | Library playlists |
+| `create --name X [--song-ids …]` | New playlist |
+| `set-tracks --name X --song-ids …` | Replace (deletes same name, recreates) |
+| `set-tracks … --dry-run` | Preview |
+| `delete --name X --confirm` | Delete by exact name |
+| `add-to-library --song-ids …` | Add catalogue songs to library |
 
-Writes need a **Music user token** (signed-in Apple Music on this Mac) and Automation permission for Music when deleting/creating playlists.
+Writes need the user signed into Apple Music on this Mac and Automation permission for Music when deleting/recreating playlists.
 
-## Suggested agent loop
+## Suggested loop
 
-1. `dixmix library --summary --json` — context on taste and library size.
-2. `dixmix search "…" --json` — resolve `catalog_id` values for specific songs.
-3. `dixmix playlist list --json` — see existing playlists before creating duplicates.
-4. `dixmix playlist create` or `set-tracks` — apply the user's request.
-5. Optionally `add-to-library` for songs they asked to save but not playlist.
+1. `dixmix library --summary --json`
+2. `dixmix search "…" --json` for catalogue ids
+3. `dixmix playlist list --json`
+4. `dixmix playlist create` or `set-tracks`
 
-Confirm destructive steps (`delete --confirm`, replacing a playlist) with the user unless they already asked explicitly.
+Ask before `delete --confirm` or overwriting a playlist unless the user already asked.
 
-## Errors you may see
+## Error codes
 
 | `code` | Meaning |
 |--------|---------|
-| `credentials_missing` | Set MusicKit env vars |
-| `confirm_required` | Playlist delete needs `--confirm` |
+| `credentials_missing` | Local/source build without MusicKit env (not expected on release DMG) |
+| `confirm_required` | `delete` needs `--confirm` |
 | `no_tracks` | Empty `--song-ids` |
-| `music_unavailable` | Music.app not reachable for Apple Events |
+| `music_unavailable` | Music.app not reachable |
 
-## Not in scope
+## Scope
 
-dixmix does **not** ship opinionated mix recipes, discovery pipelines, or model prompts. Curation logic lives in **you** (or the user's scripts), using these primitives.
+No built-in curation recipes. Playlist logic is yours; dixmix is library + search + playlist I/O.

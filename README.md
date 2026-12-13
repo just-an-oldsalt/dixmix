@@ -1,114 +1,64 @@
 # dixmix
 
-**Apple Music, from your Mac, in a form your tools can use.**
+**Let Grok (or another assistant) work with your Apple Music on this Mac.**
 
-dixmix is a small command-line app for macOS. It reads your Music library, searches the Apple Music catalogue, and creates or updates playlists. There is no menu-bar app and no background server: one binary, run from Terminal (or from Grok Bot / Claude Code when they execute commands on your computer).
+dixmix is a small program that runs on your computer. When Grok Bot has permission to run commands here, it can look at what you listen to, find songs on Apple Music, and create or update playlists for you. You describe what you want in chat; the assistant does the rest.
 
-If you are building or driving an AI agent, start with **[AGENTS.md](AGENTS.md)**. Every command accepts **`--json`** so automation gets clean JSON on stdout and log lines on stderr.
+No extra accounts beyond **Apple Music** on this Mac. No menu-bar app. No server to run.
 
----
-
-## Why this exists
-
-MusicKit and Apple’s APIs are awkward to wire up inside a chat bot. dixmix does the Mac-specific work once (library access, tokens, talking to the Music app) so an agent can say:
-
-- “What genres does this person actually play?”
-- “Find this song on Apple Music.”
-- “Make a playlist called … with these tracks.”
-
-The agent supplies the judgment; dixmix supplies the plumbing.
-
-**What it does not do:** there is no built-in “weekly mix” recipe, discovery pipeline, or playlist curation logic. That stays in your agent or your scripts.
+**Building from source or wiring another agent?** See [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md).
 
 ---
 
-## Get dixmix
+## Install
 
-| Way | When |
-|-----|------|
-| **[GitHub Releases](https://github.com/just-an-oldsalt/dixmix/releases/latest)** | Easiest: download the signed `.dmg`, copy `dixmix` to `~/bin` |
-| **Build from source** | You want the latest commit or you are hacking on the repo |
+1. Open **[Releases](https://github.com/just-an-oldsalt/dixmix/releases/latest)** and download the macOS `.dmg` for your Mac (Apple silicon: `arm64`).
+2. Open the disk image and copy **`dixmix`** into a folder that’s on your PATH, for example **`~/bin`**.
+3. In Terminal, check it runs:
 
-Build from source (macOS 14+, Xcode command-line tools):
+   ```bash
+   dixmix --version
+   ```
 
-```bash
-git clone https://github.com/just-an-oldsalt/dixmix.git
-cd dixmix
-swift build -c release
-cp .build/release/dixmix ~/bin/
-codesign -s - --force ~/bin/dixmix
-```
-
-Check it:
-
-```bash
-dixmix --version
-dixmix library --help
-```
+That’s it for normal use. The release build is signed and notarized; you do **not** need an Apple Developer account or MusicKit keys.
 
 ---
 
-## One-time setup (MusicKit)
+## First time on this Mac
 
-You need a **MusicKit key** from the [Apple Developer portal](https://developer.apple.com): Team ID, Key ID, and the downloaded `.p8` file. Do not commit keys to git.
+macOS may ask you to allow:
 
-```bash
-mkdir -p ~/.config/dixmix && chmod 700 ~/.config/dixmix
-cp ~/Downloads/AuthKey_YOURKEYID.p8 ~/.config/dixmix/
+- **Apple Music / Media** — so dixmix can read your library  
+- **Music (Automation)** — so it can create or update playlists in the Music app  
 
-export DIXMIX_TEAM_ID=YOURTEAMID
-export DIXMIX_KEY_ID=YOURKEYID
-export DIXMIX_KEY_PATH=~/.config/dixmix/AuthKey_YOURKEYID.p8
-export DIXMIX_STOREFRONT=us   # optional, default US storefront
-```
-
-Add those `export` lines to `~/.zshrc` if you use them often. Scheduled jobs (launchd, cron) need the same variables in their environment; the shell profile is not loaded automatically.
-
-**macOS permissions** (first run):
-
-- **Media & Apple Music** — read your library
-- **Automation → Music** — delete or recreate playlists safely via the Music app
-
-Browsing the catalogue (`search`) needs only the developer token. **Changing playlists or adding to the library** needs you signed into Apple Music on this Mac.
+Say yes. Stay **signed in to Apple Music** in the Music app if you want new playlists or songs added to your library.
 
 ---
 
-## Commands at a glance
+## Using it with Grok Bot
 
-| What you want | Command |
-|---------------|---------|
-| Library snapshot (plays, genres, tracks) | `dixmix library [--summary] --json` |
-| Search Apple Music | `dixmix search "query" --json` |
-| List your playlists | `dixmix playlist list --json` |
-| New playlist | `dixmix playlist create --name "…" --song-ids id1,id2 --json` |
-| Replace a playlist’s tracks | `dixmix playlist set-tracks --name "…" --song-ids … --json` |
-| Delete playlists by exact name | `dixmix playlist delete --name "…" --confirm --json` |
-| Add songs to your library | `dixmix playlist add-to-library --song-ids … --json` |
+1. Turn on **execution on this computer** (or whatever lets Grok run trusted commands on your Mac).
+2. Make sure **`dixmix`** is installed and on the PATH Grok uses (often the same as your Terminal).
+3. Ask in plain language, for example:
+   - “Make a playlist called *Road trip* with upbeat country I haven’t heard.”
+   - “What do I play most? Suggest ten songs like that and put them in a new playlist.”
+   - “Rename / replace my *Sunday* playlist with slower acoustic stuff.”
 
-Song IDs come from `search` (or anywhere you already have catalogue IDs).
+Grok will run dixmix behind the scenes. You don’t need to type commands yourself unless you want to.
 
-### Example session
+---
+
+## Try it yourself (optional)
+
+If you like Terminal, these are the same tools Grok uses:
 
 ```bash
-# Taste summary for an agent (no full track dump)
 dixmix library --summary --json
-
-# Resolve catalogue IDs
-dixmix search "Zach Bryan Something in the Orange" --json
-
-# Apply a playlist
-dixmix playlist set-tracks --name "Sunday picks" --song-ids "1440899785" --json
+dixmix search "song or artist" --json
+dixmix playlist list --json
 ```
 
----
-
-## Developing
-
-```bash
-./scripts/test.sh    # release build, unit tests, CLI smoke
-```
-
-Signed/notarized releases: [RELEASING.md](RELEASING.md).
+Add **`--json`** when something else (a script or agent) needs machine-readable output.
 
 ---
 
