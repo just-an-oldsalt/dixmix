@@ -1,99 +1,59 @@
-# dixmix agent integration
+# dixmix — notes for AI agents
 
-macOS-only CLI. Apple Music library read + catalogue discovery + playlist writes.
-**No network service.** Invoke the binary on the Mac that runs Music.app.
+dixmix is a **local macOS CLI**. Your runtime runs shell commands on the user’s Mac (Grok Bot “on this computer”, Claude Code, scripts). Call `dixmix` with **`--json`** and parse stdout.
 
-## Contract
+Users who install the **[GitHub Release](https://github.com/just-an-oldsalt/dixmix/releases/latest)** do not configure MusicKit keys; the shipped binary is built for that. If the binary was compiled from source without a release pipeline, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-- Pass **`--json`** on every command.
-- **stdout**: valid JSON result, or on failure `{ "error": { "code", "message" } }`.
-- **stderr**: human/progress logs only.
-- **exit**: `0` on success. On failure the exit code is non-zero. With `--json`, parse the error object on stdout.
+Run `./scripts/test.sh` after changing Swift code.
 
-Binary: `swift build -c release` → `.build/release/dixmix`, or install to `~/bin/dixmix`.
+## JSON contract
 
-Before changing curation logic, run `./scripts/test.sh` (spread, buckets, ownership, JSON seams).
+- **`--json`** on every automated invocation.
+- **Stdout:** one JSON document, or `{ "error": { "code", "message" } }` on failure.
+- **Stderr:** progress only.
+- **Exit code:** `0` ok, non-zero on error.
 
-## Environment
+## Commands
 
-| Variable | Required | Notes |
-|----------|----------|--------|
-| `DIXMIX_TEAM_ID` | yes | Apple Developer Team ID |
-| `DIXMIX_KEY_ID` | yes | MusicKit key ID |
-| `DIXMIX_KEY_PATH` | no | `.p8` path. Default `~/.config/dixmix/AuthKey.p8` |
-| `DIXMIX_STOREFRONT` | no | default `us` |
-| `DIXMIX_PLAYLIST_PREFIX` | no | playlist names are `<prefix> · <mix>` |
+### `dixmix library [--summary] --json`
 
-Catalogue reads need only the developer token. **Commits** (writes) need a Music User
-Token. StoreKit prompts on first write.
+Local Music library (iTunesLibrary): tracks, play counts, genres. `--summary` omits the full track list and keeps totals + taste profile.
 
-## Typical flows
+### `dixmix search <term> [--limit N] --json`
 
-### Read-only (safe to automate)
+Apple Music catalogue search. Returns song/artist hits with **ids** for playlist and library writes.
 
-```bash
-dixmix library --summary --json
-dixmix discover --json
-dixmix candidates --json
-dixmix build --dry-run --json
-```
+### `dixmix playlist … --json`
 
-### External curator (recommended)
+| Subcommand | Purpose |
+|------------|---------|
+| `list` | Library playlists |
+| `create --name X [--song-ids …]` | New playlist |
+| `set-tracks --name X --song-ids …` | Replace (deletes same name, recreates) |
+| `set-tracks … --dry-run` | Preview |
+| `delete --name X --confirm` | Delete by exact name |
+| `add-to-library --song-ids …` | Add catalogue songs to library |
 
-1. `dixmix candidates --json` → menu with `familiar_pool`, `known_new_pool`, `new_artist_pool` per mix.
-2. Agent chooses tracks and order. Write `selection.json`:
+Writes need the user signed into Apple Music on this Mac and Automation permission for Music when deleting/recreating playlists.
 
-```json
-{
-  "mixes": [
-    {
-      "mix": "Modern Country",
-      "tracks": [
-        { "artist": "…", "name": "…", "source": "familiar" },
-        { "artist": "…", "name": "…", "catalog_id": "1440899785", "source": "known_new" }
-      ]
-    }
-  ]
-}
-```
+## Suggested loop
 
-3. Preview: `dixmix build --selection selection.json --dry-run --json`
-4. Commit: `dixmix build --selection selection.json --json`. The user can need to approve Music access.
+1. `dixmix library --summary --json`
+2. `dixmix search "…" --json` for catalogue ids
+3. `dixmix playlist list --json`
+4. `dixmix playlist create` or `set-tracks`
 
-Only `artist` and `name` are required. Use `catalog_id` from `candidates` to avoid search mismatches.
+Ask before `delete --confirm` or overwriting a playlist unless the user already asked.
 
-### Deterministic fallback
+## Error codes
 
-```bash
-dixmix weekly --json --playlist-prefix dix-mix
-```
+| `code` | Meaning |
+|--------|---------|
+| `credentials_missing` | Local/source build without MusicKit env (not expected on release DMG) |
+| `confirm_required` | `delete` needs `--confirm` |
+| `no_tracks` | Empty `--song-ids` |
+| `music_unavailable` | Music.app not reachable |
 
-## Grok Bot / remote chat on Mac
+## Scope
 
-Grok Bot cannot reach localhost MCP on your laptop. Pattern that works:
-
-- **Execution on this computer** (or any agent with shell on the Mac).
-- Working dir: `~/music-curator/runs/<timestamp>/` for artifacts.
-- **Dry-run first**. Confirm with the user before dropping `--dry-run`.
-- Prefix: `dix-mix` (or `DIXMIX_PLAYLIST_PREFIX`).
-
-See `scripts/weekly-curated.sh` for an unattended `candidates → model → build --selection`
-pipeline with `weekly` fallback.
-
-## Mix names (exact)
-
-- Hard Rock & Metal
-- Rock & Alternative
-- Outlaw & Red Dirt
-- Modern Country
-
-## Permissions (first run)
-
-- Media & Apple Music (library via `iTunesLibrary`)
-- Automation → Music.app (playlist replace via Apple Events / `osascript`)
-
-## Do not
-
-- Run dixmix on a cloud VM without that machine’s library and Music subscription.
-- Parse stderr as JSON.
-- Write playlists without user approval in an interactive chat integration.
+No built-in curation recipes. Playlist logic is yours; dixmix is library + search + playlist I/O.

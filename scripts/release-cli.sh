@@ -41,6 +41,10 @@ if [[ "${DIXMIX_SKIP_NOTARIZE:-}" != "1" ]]; then
   preflight_notary
 fi
 
+step "Embed MusicKit credentials (maintainer key → binary)"
+"$DIXMIX_ROOT/scripts/generate-bundled-musickit.sh"
+trap '"$DIXMIX_ROOT/scripts/restore-bundled-musickit-stub.sh"' EXIT
+
 step "swift build -c release"
 cd "$DIXMIX_ROOT"
 swift build -c release

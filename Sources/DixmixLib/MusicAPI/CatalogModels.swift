@@ -6,20 +6,20 @@ import Foundation
 // files.
 
 /// Generic `{ "data": [ ... ] }` wrapper used by artist/album views.
-struct DataEnvelope<T: Decodable>: Decodable {
+struct DataEnvelope<T: Decodable & Sendable>: Decodable, Sendable where T: Sendable {
     let data: [T]
 }
 
 /// A paginated `{ "data": [ ... ], "next": "…" }` collection (library views).
 /// `next` is a relative path+query cursor, absent on the final page.
-struct PaginatedEnvelope<T: Decodable>: Decodable {
+struct PaginatedEnvelope<T: Decodable & Sendable>: Decodable, Sendable where T: Sendable {
     let data: [T]
     let next: String?
 }
 
 /// Catalogue search response.
-struct SearchResponse: Decodable {
-    struct Results: Decodable {
+struct SearchResponse: Decodable, Sendable {
+    struct Results: Decodable, Sendable {
         let artists: DataEnvelope<ArtistResource>?
         let songs: DataEnvelope<SongResource>?
     }
@@ -28,10 +28,9 @@ struct SearchResponse: Decodable {
 
 /// An artist resource (search hits, similar-artists view).
 ///
-/// `genreNames` rides along in the same responses we already fetch, so genre
-/// screening in ``DiscoveryEngine`` costs no extra requests.
-struct ArtistResource: Decodable {
-    struct Attributes: Decodable {
+/// `genreNames` is included on search and relationship responses.
+struct ArtistResource: Decodable, Sendable {
+    struct Attributes: Decodable, Sendable {
         let name: String
         let genreNames: [String]?
     }
@@ -41,8 +40,8 @@ struct ArtistResource: Decodable {
 
 /// A song resource (top-songs, album tracks). All attributes optional to survive
 /// partial metadata.
-struct SongResource: Decodable {
-    struct Attributes: Decodable {
+struct SongResource: Decodable, Sendable {
+    struct Attributes: Decodable, Sendable {
         let name: String?
         let artistName: String?
         let releaseDate: String?
@@ -50,37 +49,17 @@ struct SongResource: Decodable {
     }
     let id: String
     let attributes: Attributes?
-
-    /// Project to the tool's ``Candidate`` shape (`via` filled in by the caller).
-    var candidate: Candidate {
-        Candidate(
-            id: id,
-            artist: attributes?.artistName ?? "",
-            name: attributes?.name ?? "",
-            date: attributes?.releaseDate,
-            genres: attributes?.genreNames ?? [],
-            via: nil
-        )
-    }
-}
-
-/// An album resource (latest-release view + album detail with track relationships).
-struct AlbumResource: Decodable {
-    struct Attributes: Decodable {
-        let name: String?
-        let releaseDate: String?
-    }
-    struct Relationships: Decodable {
-        let tracks: DataEnvelope<SongResource>?
-    }
-    let id: String
-    let attributes: Attributes?
-    let relationships: Relationships?
 }
 
 /// A library-playlist resource (returned after creation and when listing).
-struct PlaylistResource: Decodable {
-    struct Attributes: Decodable { let name: String? }
+struct PlaylistResource: Decodable, Sendable {
+    struct Attributes: Decodable, Sendable { let name: String? }
     let id: String
     let attributes: Attributes?
+}
+
+/// Summary row for `playlists list`.
+struct LibraryPlaylist: Codable, Sendable {
+    let id: String
+    let name: String
 }

@@ -10,7 +10,7 @@ let infoPlistPath = URL(fileURLWithPath: #filePath)
     .appendingPathComponent("Info.plist")
     .path
 
-// dixmix — an agent-friendly Apple Music curator CLI.
+// dixmix — agent-friendly Apple Music management CLI for macOS.
 let package = Package(
     name: "dixmix",
     platforms: [.macOS(.v14)],

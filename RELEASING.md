@@ -29,18 +29,25 @@ provisioning profile.
 
 Keep these in sync:
 
-- `Sources/dixmix/Commands/Dixmix.swift` (`version:`)
+- `Sources/DixmixLib/Commands/Dixmix.swift` (`version:`)
 - `Info.plist` → `CFBundleShortVersionString`
 
 Commit on your branch, then tag after the release commit: `git tag v0.2.0`.
 
 ## Build + notarize
 
+Release builds **embed your MusicKit key** into the binary (end users only need Apple Music). Set the same vars you use for local dev, then run the release script:
+
 ```bash
 export SIGN_ID="Developer ID Application: Your Name (TEAMID)"
+export DIXMIX_TEAM_ID=YOURTEAMID
+export DIXMIX_KEY_ID=YOURKEYID
+export DIXMIX_KEY_PATH=~/.config/dixmix/AuthKey_YOURKEYID.p8
 
-./scripts/release-cli.sh 0.2.0
+./scripts/release-cli.sh 0.3.0
 ```
+
+`release-cli.sh` calls `scripts/generate-bundled-musickit.sh` before `swift build`, then restores the git-safe stub on exit so secrets are not left in the working tree.
 
 Outputs:
 

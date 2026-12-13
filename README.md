@@ -1,147 +1,67 @@
 # dixmix
 
-**Agent-friendly Apple Music curator for macOS.** Reads your local library,
-discovers catalogue candidates, and builds blended mix playlists.
+**Let Grok (or another assistant) work with your Apple Music on this Mac.**
 
-Built for automation: shells, cron, LaunchAgents, and agents that can run a
-command on your Mac (Grok Bot “execution on this computer”, Claude Code, custom
-loops). There is no background server, only the `dixmix` binary.
+dixmix is a small program that runs on your computer. When Grok Bot has permission to run commands here, it can look at what you listen to, find songs on Apple Music, and create or update playlists for you. You describe what you want in chat; the assistant does the rest.
 
-**Machine contract:** every command supports `--json`. JSON on stdout, logs on
-stderr, meaningful exit codes. See [AGENTS.md](AGENTS.md) for integrators.
+No extra accounts beyond **Apple Music** on this Mac. No menu-bar app. No server to run.
 
-## Development
+**Building from source or wiring another agent?** See [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md).
+
+---
+
+## Install
+
+1. Open **[Releases](https://github.com/just-an-oldsalt/dixmix/releases/latest)** and download the macOS `.dmg` for your Mac (Apple silicon: `arm64`).
+2. Open the disk image and copy **`dixmix`** into a folder that’s on your PATH, for example **`~/bin`**.
+3. In Terminal, check it runs:
+
+   ```bash
+   dixmix --version
+   ```
+
+That’s it for normal use. The release build is signed and notarized; you do **not** need an Apple Developer account or MusicKit keys.
+
+---
+
+## First time on this Mac
+
+macOS may ask you to allow:
+
+- **Apple Music / Media** — so dixmix can read your library  
+- **Music (Automation)** — so it can create or update playlists in the Music app  
+
+Say yes. Stay **signed in to Apple Music** in the Music app if you want new playlists or songs added to your library.
+
+---
+
+## Using it with Grok Bot
+
+1. Turn on **execution on this computer** (or whatever lets Grok run trusted commands on your Mac).
+2. Make sure **`dixmix`** is installed and on the PATH Grok uses (often the same as your Terminal).
+3. Ask in plain language, for example:
+   - “Make a playlist called *Road trip* with upbeat country I haven’t heard.”
+   - “What do I play most? Suggest ten songs like that and put them in a new playlist.”
+   - “Rename / replace my *Sunday* playlist with slower acoustic stuff.”
+
+Grok will run dixmix behind the scenes. You don’t need to type commands yourself unless you want to.
+
+---
+
+## Try it yourself (optional)
+
+If you like Terminal, these are the same tools Grok uses:
 
 ```bash
-./scripts/test.sh    # release build + swift test + CLI smoke
-swift test           # unit tests only
-```
-
-CI runs `swift test` and a release build on every push to `main` (see `.github/workflows/ci.yml`).
-
-## Quick start
-
-```bash
-# Requires macOS 14+, Xcode command-line tools / Swift 6
-swift build -c release
-cp .build/release/dixmix ~/bin/dixmix
-codesign -s - --force ~/bin/dixmix   # ad-hoc sign for permission prompts
-
-export DIXMIX_TEAM_ID=YOURTEAMID
-export DIXMIX_KEY_ID=YOURKEYID
-export DIXMIX_KEY_PATH=~/.config/dixmix/AuthKey_YOURKEYID.p8
-
 dixmix library --summary --json
-dixmix candidates --json | head -c 2000
+dixmix search "song or artist" --json
+dixmix playlist list --json
 ```
 
-Credentials are **yours** (MusicKit key in `~/.config/dixmix/`). The repo ships
-no Apple account identifiers.
+Add **`--json`** when something else (a script or agent) needs machine-readable output.
 
-## The four mixes
-
-| Mix | Lane logic |
-|-----|------------|
-| Hard Rock & Metal | genre |
-| Rock & Alternative | genre |
-| Outlaw & Red Dirt | country artists on the outlaw list + Americana |
-| Modern Country | other country |
-
-Tune the outlaw artist set in `Sources/dixmix/Curator/Buckets.swift`.
-
-## Commands
-
-| Command | Purpose |
-|---------|---------|
-| `library` | Snapshot of local library (+ optional `--summary`) |
-| `discover` | Catalogue candidates not already owned |
-| `candidates` | Full per-mix **menu** for an external chooser |
-| `build` | Blend (or `--selection`) and write playlists |
-| `weekly` | library → discover → build |
-| `prune` | Remove playlists under a `--prefix` |
-
-Examples:
-
-```bash
-dixmix library --json > snapshot.json
-dixmix candidates --json > menu.json
-dixmix build --dry-run --json
-dixmix build --selection sel.json --playlist-prefix dix-mix --json
-dixmix weekly --dry-run --json
-```
-
-### Curated builds (`--selection`)
-
-Let an agent (or `scripts/weekly-curated.sh`) choose tracks:
-
-```json
-{
-  "mixes": [
-    {
-      "mix": "Modern Country",
-      "tracks": [
-        { "artist": "Zach Bryan", "name": "Something in the Orange", "source": "familiar" },
-        { "artist": "Turnpike Troubadours", "name": "Every Girl",
-          "catalog_id": "1440899785", "source": "known_new" }
-      ]
-    }
-  ]
-}
-```
-
-Omitted mixes are left alone. Included mixes replace that playlist wholesale.
-`catalog_id` from `candidates` avoids catalogue search mismatches.
-
-`scripts/weekly-curated.sh` runs `candidates` → model → `build --selection`, with
-`weekly` as fallback. For launchd, copy the script and `curate-prompt.md` to
-`~/bin/`. Do not leave them under `~/Documents/` (TCC blocks scheduled reads there).
-
-## Playlist naming
-
-`<prefix> · <mix>`. Prefix comes from `--playlist-prefix`, `DIXMIX_PLAYLIST_PREFIX`, or
-default `Mix`. Renaming the prefix does not rename old playlists. Use
-`dixmix prune --prefix <old> --confirm`.
-
-## Setup
-
-| Variable | Required | Notes |
-|----------|----------|-------|
-| `DIXMIX_TEAM_ID` | yes | Developer Team ID |
-| `DIXMIX_KEY_ID` | yes | MusicKit key ID |
-| `DIXMIX_KEY_PATH` | no | defaults to `~/.config/dixmix/AuthKey.p8` |
-| `DIXMIX_STOREFRONT` | no | default `us` |
-
-Developer token = ES256 JWT (CryptoKit). Music User Token via StoreKit for writes.
-First run prompts for Media & Apple Music and for controlling Music.app (playlist
-cleanup uses Apple Events).
-
-## Release
-
-[RELEASING.md](RELEASING.md) and `scripts/release-cli.sh` for Developer ID sign and
-optional notarization of the CLI binary.
-
-## JSON shapes
-
-All keys are `snake_case`, sorted, pretty-printed.
-
-**Error** (non-zero exit):
-
-```json
-{ "error": { "code": "unknown_mix", "message": "…" } }
-```
-
-**`library`**: `generated`, `track_count`, `profile`, `tracks[]` with
-`persistent_id`, `play_count`, `skip_count`, `rating`, and related fields.
-`--summary` sets `tracks` to `[]`.
-
-**`discover` / `candidates`**: per-mix pools with `catalog_id` on catalogue
-entries. Run a command with `--json` for full field detail.
-
-**`build`**: includes `mixes[]` (plan) and `playlists[]` (writes). On `--dry-run`,
-`playlists` is `null`. Also `committed`, `playlist_prefix`, and rotation fields.
-
-**`weekly`**: `{ profile, discovery, build }`.
+---
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE).

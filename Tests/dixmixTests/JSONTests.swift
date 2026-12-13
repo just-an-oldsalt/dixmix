@@ -2,20 +2,11 @@ import XCTest
 @testable import DixmixLib
 
 final class JSONTests: XCTestCase {
-    func testSelectionCatalogIDDecodesFromSnakeCase() throws {
-        let path = Bundle.module.path(forResource: "selection_catalog_id", ofType: "json")!
-        let doc = try JSON.loadExternal(SelectionDocument.self, from: path)
-        XCTAssertEqual(doc.mixes.count, 1)
-        let track = try XCTUnwrap(doc.mixes.first?.tracks.first)
-        XCTAssertEqual(track.catalogID, "1440899785")
-        XCTAssertEqual(track.artist, "Zach Bryan")
-    }
-
     func testErrorEnvelopeRoundTrip() throws {
-        let err = DixmixError(code: "unknown_mix", message: "nope")
+        let err = DixmixError(code: "credentials_missing", message: "nope")
         let data = try JSON.encoder.encode(ErrorEnvelope(error: err))
         let decoded = try JSON.selfDecoder.decode(ErrorEnvelope.self, from: data)
-        XCTAssertEqual(decoded.error.code, "unknown_mix")
+        XCTAssertEqual(decoded.error.code, "credentials_missing")
         XCTAssertEqual(decoded.error.message, "nope")
     }
 
