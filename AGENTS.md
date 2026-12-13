@@ -12,6 +12,8 @@ macOS-only CLI. Apple Music library read + catalogue discovery + playlist writes
 
 Binary: `swift build -c release` → `.build/release/dixmix`, or install to `~/bin/dixmix`.
 
+Before changing curation logic, run `./scripts/test.sh` (spread, buckets, ownership, JSON seams).
+
 ## Environment
 
 | Variable | Required | Notes |

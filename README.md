@@ -10,6 +10,15 @@ loops). There is no background server, only the `dixmix` binary.
 **Machine contract:** every command supports `--json`. JSON on stdout, logs on
 stderr, meaningful exit codes. See [AGENTS.md](AGENTS.md) for integrators.
 
+## Development
+
+```bash
+./scripts/test.sh    # release build + swift test + CLI smoke
+swift test           # unit tests only
+```
+
+CI runs `swift test` and a release build on every push to `main` (see `.github/workflows/ci.yml`).
+
 ## Quick start
 
 ```bash

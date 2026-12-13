@@ -128,10 +128,10 @@ extension DixmixCommand {
     }
 }
 
-/// Root command.
-@main
-struct Dixmix: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(
+/// Root command (entry point: `Sources/dixmix/Entry.swift`).
+public struct Dixmix: AsyncParsableCommand {
+    public init() {}
+    public static let configuration = CommandConfiguration(
         commandName: "dixmix",
         abstract: "An agent-friendly Apple Music curator: read your library, discover catalogue candidates, and build blended mixes.",
         discussion: """
