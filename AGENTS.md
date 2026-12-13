@@ -4,6 +4,8 @@ dixmix is a **local macOS CLI**. Your runtime runs shell commands on the user’
 
 Users who install the **[GitHub Release](https://github.com/just-an-oldsalt/dixmix/releases/latest)** do not configure MusicKit keys; the shipped binary is built for that. If the binary was compiled from source without a release pipeline, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
+Run `./scripts/test.sh` after changing Swift code.
+
 ## JSON contract
 
 - **`--json`** on every automated invocation.
