@@ -4,6 +4,6 @@ build/
 *.p8
 dixmix-signed
 spike0/
-dixmix/
+/dixmix/
 *.xcarchive
 .DS_Store
