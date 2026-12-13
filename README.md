@@ -2,13 +2,17 @@
 
 **Let Grok work with your Apple Music on this Mac.**
 
-Install dixmix once. Turn on Grok Bot **execution on this computer**. Ask for playlists in plain language — Grok runs dixmix for you. You stay signed into the **Music** app; macOS may ask to allow library access and control of Music the first time.
+You need **Grok on a Mac** (Grok Bot with commands on *this computer*, not chat-only in the cloud). dixmix runs on that same machine where the **Music** app and your library live.
+
+Turn on **local command execution** in Grok. Then you can ask for playlists in plain language — Grok runs dixmix for you. macOS may ask to allow library access and control of Music the first time; stay signed into Apple Music in the **Music** app.
 
 No developer setup. No API keys. No server.
 
 ---
 
 ## Install
+
+**You can do this yourself, or ask Grok** (with local commands enabled) to download the release, copy `dixmix` into `~/bin`, and confirm `dixmix --version`.
 
 1. Download **[dixmix for Mac (Apple silicon)](https://github.com/just-an-oldsalt/dixmix/releases/latest)** — the `.dmg` file.
 2. Open it and copy **`dixmix`** into **`~/bin`** (or anywhere on your PATH).
@@ -18,7 +22,7 @@ No developer setup. No API keys. No server.
 
 ## Using Grok
 
-1. Enable running commands on your Mac in Grok.
+1. **Local commands on** — Grok must be allowed to run shell commands on your Mac (install, search, playlist changes).
 2. Examples you can type in chat:
    - “Make a playlist called *Road trip* with upbeat country I haven’t played much.”
    - “What do I listen to most? Put ten similar songs in a new playlist.”
