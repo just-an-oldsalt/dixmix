@@ -29,7 +29,7 @@ provisioning profile.
 
 Keep these in sync:
 
-- `Sources/dixmix/Commands/Dixmix.swift` (`version:`)
+- `Sources/DixmixLib/Commands/Dixmix.swift` (`version:`)
 - `Info.plist` → `CFBundleShortVersionString`
 
 Commit on your branch, then tag after the release commit: `git tag v0.2.0`.
@@ -44,9 +44,12 @@ export SIGN_ID="Developer ID Application: Your Name (TEAMID)"
 
 Outputs:
 
-- `build/release/dixmix` (stapled binary)
-- `build/release/artifacts/dixmix-0.2.0-macos-<arch>.zip`
+- `build/release/dixmix` (signed binary)
+- `build/release/artifacts/dixmix-0.2.0-macos-<arch>.dmg` (notarized + stapled)
 - `build/release/artifacts/SHA256SUMS`
+
+Apple notarization requires a `.dmg`, `.pkg`, or `.zip` archive; bare binaries cannot be
+stapled. The DMG contains only the `dixmix` executable — copy it to `~/bin`.
 
 Sign-only (skip Apple notarization): `DIXMIX_SKIP_NOTARIZE=1 ./scripts/release-cli.sh 0.2.0`
 

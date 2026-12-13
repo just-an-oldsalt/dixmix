@@ -2,8 +2,8 @@ import Foundation
 
 /// Thin async wrapper over the Apple Music REST API.
 ///
-/// An actor so the artist-id cache and token state stay race-free while
-/// discovery fans out across mixes. Catalogue reads need only the developer
+/// An actor so lookup caches and token state stay race-free under concurrency.
+/// Catalogue reads need only the developer
 /// token; `/v1/me/...` writes additionally send the Music User Token. Ported
 /// from `musickit.py` (reads) with the write endpoints added for the port.
 actor MusicAPIClient {
@@ -34,6 +34,39 @@ actor MusicAPIClient {
     }
 
     // MARK: - Reads
+
+    /// Catalogue search (songs + artists).
+    func searchCatalog(term: String, limit: Int = 25) async throws -> SearchResponse {
+        try await get(
+            "/v1/catalog/\(Config.storefront)/search",
+            query: [
+                "term": term,
+                "types": "songs,artists",
+                "limit": String(min(max(limit, 1), 50)),
+            ]
+        )
+    }
+
+    /// All user library playlists (name + id), paged.
+    func listLibraryPlaylists() async throws -> [LibraryPlaylist] {
+        var path = "/v1/me/library/playlists"
+        var query: [String: String] = ["limit": "100"]
+        var out: [LibraryPlaylist] = []
+        for _ in 0..<25 {
+            let page: PaginatedEnvelope<PlaylistResource> = try await get(path, query: query)
+            for item in page.data {
+                guard let name = item.attributes?.name else { continue }
+                out.append(LibraryPlaylist(id: item.id, name: name))
+            }
+            guard let next = page.next, let comps = URLComponents(string: next), !comps.path.isEmpty else {
+                break
+            }
+            path = comps.path
+            query = [:]
+            for item in comps.queryItems ?? [] { query[item.name] = item.value }
+        }
+        return out.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
 
     /// Best-match catalogue artist id for a name, or nil (memoised). (`artist_id`.)
     func artistID(_ name: String) async throws -> String? {
@@ -82,50 +115,6 @@ actor MusicAPIClient {
         }
         songIDMisses.insert(key)
         return nil
-    }
-
-    /// An artist's popular catalogue songs. (`top_songs`.)
-    func topSongs(_ artistID: String, limit: Int) async throws -> [Candidate] {
-        let resp: DataEnvelope<SongResource> = try await get(
-            artistView(artistID, "top-songs"),
-            query: ["limit": String(limit)]
-        )
-        return resp.data.map(\.candidate)
-    }
-
-    /// A similar artist, with the genres needed to screen it against a mix.
-    struct SimilarArtist: Sendable {
-        let id: String
-        let name: String
-        let genres: [String]
-    }
-
-    /// Artists Apple considers similar, with ids and genres. (`similar_artist_ids`.)
-    ///
-    /// Note this is a listening-behaviour graph, not a genre graph — callers must
-    /// screen the result if they care what genre comes back. `genreNames` is part
-    /// of the artist attributes already in this response, so screening is free.
-    func similarArtists(_ artistID: String, limit: Int) async throws -> [SimilarArtist] {
-        let resp: DataEnvelope<ArtistResource> = try await get(
-            artistView(artistID, "similar-artists"),
-            query: ["limit": String(limit)]
-        )
-        return resp.data.compactMap { r in
-            r.attributes.map { SimilarArtist(id: r.id, name: $0.name, genres: $0.genreNames ?? []) }
-        }
-    }
-
-    /// Tracks from an artist's newest release. (`latest_release_tracks`.)
-    /// - Returns: up to `limit` candidates, or `[]` if the artist has no release.
-    func latestReleaseTracks(_ artistID: String, limit: Int) async throws -> [Candidate] {
-        let release: DataEnvelope<AlbumResource> = try await get(artistView(artistID, "latest-release"))
-        guard let album = release.data.first else { return [] }
-
-        let detail: DataEnvelope<AlbumResource> = try await get(
-            "/v1/catalog/\(Config.storefront)/albums/\(album.id)"
-        )
-        let tracks = detail.data.first?.relationships?.tracks?.data ?? []
-        return tracks.prefix(limit).map(\.candidate)
     }
 
     // MARK: - Writes (require the Music User Token)
@@ -212,10 +201,6 @@ actor MusicAPIClient {
     }
 
     // MARK: - Plumbing
-
-    private func artistView(_ id: String, _ view: String) -> String {
-        "/v1/catalog/\(Config.storefront)/artists/\(id)/view/\(view)"
-    }
 
     private func authorize(_ req: inout URLRequest, requireUser: Bool) throws {
         req.setValue("Bearer \(devToken)", forHTTPHeaderField: "Authorization")

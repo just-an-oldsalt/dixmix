@@ -1,11 +1,11 @@
 import Foundation
 import ArgumentParser
 
-/// `dixmix library` — read the local library and emit a snapshot + taste profile.
+/// `dixmix library` — read the local Music library (plays, genres, ratings).
 struct LibraryCommand: DixmixCommand {
     static let configuration = CommandConfiguration(
         commandName: "library",
-        abstract: "Read the local library and emit a snapshot (totals, taste profile, tracks)."
+        abstract: "Read this Mac's Music library and emit a JSON snapshot."
     )
 
     @OptionGroup var global: GlobalOptions

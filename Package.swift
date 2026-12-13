@@ -10,17 +10,7 @@ let infoPlistPath = URL(fileURLWithPath: #filePath)
     .appendingPathComponent("Info.plist")
     .path
 
-// dixmix — an agent-friendly Apple Music curator CLI.
-//
-// A native Swift port of a proven Python prototype. Reads the local library
-// via iTunesLibrary, signs a developer token with CryptoKit, mints a Music
-// User Token via StoreKit, and talks to the Apple Music REST API for catalogue
-// discovery + library writes.
-//
-// The binary needs an embedded Info.plist (NSAppleMusicUsageDescription) and an
-// ad-hoc code signature to prompt for Media & Apple Music access at runtime.
-// `swift build` compiles the code; the interactive build+sign recipe lives in
-// the README. See README "Build & sign".
+// dixmix — agent-friendly Apple Music management CLI for macOS.
 let package = Package(
     name: "dixmix",
     platforms: [.macOS(.v14)],
@@ -28,17 +18,18 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-argument-parser", from: "1.3.0"),
     ],
     targets: [
-        .executableTarget(
-            name: "dixmix",
+        .target(
+            name: "DixmixLib",
             dependencies: [
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ],
+            path: "Sources/DixmixLib"
+        ),
+        .executableTarget(
+            name: "dixmix",
+            dependencies: ["DixmixLib"],
             path: "Sources/dixmix",
             linkerSettings: [
-                // Embed Info.plist (NSAppleMusicUsageDescription) so a plain
-                // `swift build` yields a runnable binary — no manual re-link.
-                // The path is resolved against the package root at manifest
-                // load time, so this works from any checkout location.
                 .unsafeFlags([
                     "-Xlinker", "-sectcreate",
                     "-Xlinker", "__TEXT",
@@ -46,6 +37,12 @@ let package = Package(
                     "-Xlinker", infoPlistPath,
                 ])
             ]
+        ),
+        .testTarget(
+            name: "dixmixTests",
+            dependencies: ["DixmixLib"],
+            path: "Tests/dixmixTests",
+            resources: [.process("Fixtures")]
         ),
     ]
 )

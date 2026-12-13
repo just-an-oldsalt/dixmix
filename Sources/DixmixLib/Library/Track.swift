@@ -1,7 +1,6 @@
 import Foundation
 
-/// One song from the local library, with the play/skip/rating signals dixmix
-/// curates on.
+/// One song from the local library, with play/skip/rating metadata.
 ///
 /// The Python prototype also carried `favorited`/`disliked`, but iTunesLibrary
 /// exposes neither, so they are omitted (see the task's validated architecture).
@@ -23,7 +22,7 @@ struct Track: Codable, Sendable {
     /// When the track entered the library, ISO-8601, or nil if unknown.
     ///
     /// Used to tell a long-standing part of the collection apart from something
-    /// dixmix planted last Friday — see ``Ownership``. Optional so snapshots
+    /// When the track was added to the library. Optional so snapshots
     /// written before this field existed still decode.
     let dateAdded: String?
 }
