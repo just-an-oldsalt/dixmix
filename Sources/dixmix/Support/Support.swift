@@ -46,6 +46,14 @@ enum JSON {
         let data = try Data(contentsOf: URL(fileURLWithPath: path))
         return try selfDecoder.decode(type, from: data)
     }
+
+    /// Decode a file written by something *else* — one whose keys are declared
+    /// explicitly on the type rather than derived from a naming strategy. See
+    /// ``SelectionTrack`` for why the two are kept apart.
+    static func loadExternal<T: Decodable>(_ type: T.Type, from path: String) throws -> T {
+        let data = try Data(contentsOf: URL(fileURLWithPath: path))
+        return try JSONDecoder().decode(type, from: data)
+    }
 }
 
 /// Human/progress output. Always goes to stderr so stdout stays pure JSON.
@@ -76,6 +84,39 @@ enum Text {
         if t.isEmpty { return true }
         let range = NSRange(t.startIndex..., in: t)
         return junkPattern.firstMatch(in: t, options: [], range: range) != nil
+    }
+
+    private static let creditPattern = try! NSRegularExpression(
+        pattern: #"\s*(?:,|&|\bfeat\.?\b|\bft\.?\b|\bfeaturing\b|\bwith\b|\bvs\.?\b|\bx\b|\()"#,
+        options: [.caseInsensitive]
+    )
+
+    /// The lead credit of an artist string, normalized — the key used to decide
+    /// whether two tracks are "by the same act" when spreading a playlist.
+    ///
+    /// Catalogue credits name the same act many ways: `2Pac` also appears as
+    /// `Makaveli` and `Thug Life`, `Turnpike Troubadours` as `Turnpike
+    /// Troubadours & Sierra Hull`, `Luke Combs` as `Cody Johnson & Luke Combs`.
+    /// Comparing raw strings treats those as different artists, which is how a
+    /// mix ends up with eight tracks that are all, to a listener, the same guy.
+    ///
+    /// This truncates at the first credit separator, so
+    /// `Eminem, Dr. Dre & 50 Cent` → `eminem`. It deliberately **over**-merges:
+    /// `Shane Smith & the Saints` collapses to `shane smith` and `Brooks & Dunn`
+    /// to `brooks`, folding some genuinely-distinct band names together. That
+    /// tradeoff is chosen on the asymmetry of the two failure modes — a false
+    /// merge only spreads two acts slightly further apart than strictly
+    /// necessary, while a false split puts 2Pac and Makaveli on the same
+    /// playlist. Aliases stay separate (`Makaveli` ≠ `2pac`); nothing short of a
+    /// real identity graph fixes those, and the spread only needs to be roughly
+    /// right.
+    static func primaryArtist(_ artist: String) -> String {
+        let t = artist.trimmingCharacters(in: .whitespacesAndNewlines)
+        let range = NSRange(t.startIndex..., in: t)
+        guard let m = creditPattern.firstMatch(in: t, options: [], range: range),
+              let r = Range(m.range, in: t), r.lowerBound != t.startIndex
+        else { return norm(t) }
+        return norm(String(t[t.startIndex..<r.lowerBound]))
     }
 }
 
@@ -271,6 +312,58 @@ func pick<T>(
         if per[a, default: 0] >= maxPerArtist { continue }
         per[a, default: 0] += 1
         out.append(item)
+    }
+    return out
+}
+
+/// Take up to `n` items, spread as evenly across artists as the pool allows.
+///
+/// ``DiscoveryEngine`` emits candidates grouped by the seed that produced them —
+/// every song from seed 1, then every song from seed 2 — so taking the first `n`
+/// takes one artist's whole block. On the 2026-W31 run that filled the entire
+/// eight-slot `known_new` lane of two mixes with a single artist (Russell
+/// Dickerson ×8, 2Pac ×8).
+///
+/// A hard per-artist cap is the obvious fix and the wrong one: it leaves the
+/// lane short whenever the pool has fewer distinct artists than slots, which is
+/// exactly when the pool is already weakest. Instead this makes repeated passes,
+/// each taking at most one item per artist and only from the artists used least
+/// often so far, so the second track by an artist is never taken while a
+/// first-time artist is still available. It degrades into `pick` behaviour only
+/// when the pool genuinely runs out of variety, and always returns `n` items if
+/// `n` are available.
+///
+/// `used` carries counts in and out, so a caller filling several lanes of one
+/// playlist passes the same ledger through and an artist already spent in the
+/// familiar lane is deprioritized in the discovery lanes. Order within an artist
+/// is preserved, so the upstream ranking still decides *which* of their tracks
+/// is taken first.
+func spread<T>(
+    _ items: [T],
+    n: Int,
+    used: inout [String: Int],
+    artist: (T) -> String
+) -> [T] {
+    guard n > 0 else { return [] }
+    var out: [T] = []
+    var remaining = items
+    while out.count < n, !remaining.isEmpty {
+        // Only artists at the current low-water mark are eligible this pass.
+        let floor = remaining.map { used[artist($0), default: 0] }.min() ?? 0
+        var deferred: [T] = []
+        for item in remaining {
+            let key = artist(item)
+            // Taking an artist lifts them above the floor, so their remaining
+            // tracks fall through to `deferred` for a later pass automatically.
+            if out.count < n, used[key, default: 0] == floor {
+                used[key, default: 0] += 1
+                out.append(item)
+            } else {
+                deferred.append(item)
+            }
+        }
+        if deferred.count == remaining.count { break }   // no progress; bail out
+        remaining = deferred
     }
     return out
 }

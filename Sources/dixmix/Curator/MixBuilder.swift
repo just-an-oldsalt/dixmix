@@ -55,22 +55,35 @@ struct MixBuilder {
         let knownNewCount = newTotal / 2
         let newArtistCount = newTotal - knownNewCount
 
+        // One artist ledger for the whole mix, threaded through all three lanes:
+        // an artist spent on the familiar half is deprioritized in the discovery
+        // lanes rather than counted separately, so "2 familiar + 2 known_new by
+        // the same act" can't slip through three independently-capped lanes.
+        var used: [String: Int] = [:]
+
         let familiarTracks = pick(
             Self.familiarPicks(from: mixTracks, seed: "\(rotationSeed)\u{1}\(mix)", rotation: familiarRotation),
             n: familiarCount,
             maxPerArtist: Config.Curation.maxPerArtistFamiliar,
-            artist: { $0.artist }
+            artist: { Text.primaryArtist($0.artist) }
         )
+        for t in familiarTracks { used[Text.primaryArtist(t.artist), default: 0] += 1 }
         let familiar = familiarTracks.map {
             PlanEntry(source: "familiar", catalogID: nil, persistentId: $0.persistentId,
                       artist: $0.artist, name: $0.title, via: nil)
         }
 
-        let knownNew = Array((disc?.knownNew ?? []).prefix(knownNewCount)).map {
+        let knownNew = spread(
+            disc?.knownNew ?? [], n: knownNewCount, used: &used,
+            artist: { Text.primaryArtist($0.artist) }
+        ).map {
             PlanEntry(source: "known_new", catalogID: $0.id, persistentId: nil,
                       artist: $0.artist, name: $0.name, via: $0.via)
         }
-        let newArtist = Array((disc?.newArtist ?? []).prefix(newArtistCount)).map {
+        let newArtist = spread(
+            disc?.newArtist ?? [], n: newArtistCount, used: &used,
+            artist: { Text.primaryArtist($0.artist) }
+        ).map {
             PlanEntry(source: "new_artist", catalogID: $0.id, persistentId: nil,
                       artist: $0.artist, name: $0.name, via: $0.via)
         }
@@ -81,7 +94,46 @@ struct MixBuilder {
             newArtist: newArtist.count,
             total: familiar.count + knownNew.count + newArtist.count
         )
-        return MixPlan(mix: mix, counts: counts, familiar: familiar, knownNew: knownNew, newArtist: newArtist)
+        return MixPlan(mix: mix, counts: counts, familiar: familiar,
+                       knownNew: knownNew, newArtist: newArtist, order: nil)
+    }
+
+    /// Turn a curated selection into plans, bypassing lane blending entirely.
+    ///
+    /// The selection *is* the playlist: its order is preserved verbatim and no
+    /// track is added, dropped, or reordered. The three lanes are still filled,
+    /// grouped by each track's `source`, purely so ``BuildResult`` keeps one
+    /// shape whether a build was generated or curated — the counts describe what
+    /// was chosen rather than driving what gets written.
+    ///
+    /// Mixes are emitted in `MIX_ORDER`; a selection naming an unknown mix is
+    /// rejected by the caller, and a mix the selection omits is simply absent.
+    static func plans(from selection: SelectionDocument) -> [MixPlan] {
+        let byMix = Dictionary(selection.mixes.map { ($0.mix, $0) }, uniquingKeysWith: { a, _ in a })
+        return Buckets.mixOrder.compactMap { mix -> MixPlan? in
+            guard let sel = byMix[mix] else { return nil }
+            let entries = sel.tracks.map { t in
+                PlanEntry(
+                    source: t.source ?? (t.catalogID == nil ? "familiar" : "known_new"),
+                    catalogID: t.catalogID,
+                    persistentId: t.persistentId,
+                    artist: t.artist,
+                    name: t.name,
+                    via: t.via
+                )
+            }
+            let familiar = entries.filter { $0.source == "familiar" }
+            let knownNew = entries.filter { $0.source == "known_new" }
+            let newArtist = entries.filter { $0.source == "new_artist" }
+            let counts = PlanCounts(
+                familiar: familiar.count,
+                knownNew: knownNew.count,
+                newArtist: newArtist.count,
+                total: entries.count
+            )
+            return MixPlan(mix: mix, counts: counts, familiar: familiar,
+                           knownNew: knownNew, newArtist: newArtist, order: entries)
+        }
     }
 
     /// Order a mix's eligible library tracks so the caller can take the first N as
@@ -147,26 +199,34 @@ struct ResolvedMix: Sendable {
 }
 
 extension MixBuilder {
-    /// Resolve a plan's familiar tracks to catalogue IDs and assemble the full
-    /// ordered id list for the playlist: familiar(resolved) + known_new +
-    /// new_artist. Familiar tracks not on the catalogue are skipped and counted;
-    /// the two discovery lanes already carry catalogue IDs.
+    /// Walk a plan in playlist order and turn every entry into a catalogue song
+    /// ID: entries that already carry one are used as-is, entries that don't are
+    /// catalogue-searched by artist + title. Entries that can't be found are
+    /// skipped and counted.
+    ///
+    /// For a generated plan `ordered` is familiar + known_new + new_artist, and
+    /// only the familiar lane lacks IDs — so this reproduces the original
+    /// familiar-resolved-then-append behaviour exactly. For a curated plan the
+    /// supplied order is honoured and any entry may need looking up, which is
+    /// what lets a curator name a song it has no ID for.
     ///
     /// Network-bound — only run at commit time, never during `--dry-run`.
     static func resolve(plan: MixPlan, using client: MusicAPIClient) async -> ResolvedMix {
         var ids: [String] = []
+        var seen = Set<String>()
         var resolved = 0
         var unmatched = 0
-        for entry in plan.familiar {
-            if let id = try? await client.resolveSongID(artist: entry.artist, title: entry.name) {
-                ids.append(id)
-                resolved += 1
-            } else {
-                unmatched += 1
+        for entry in plan.ordered {
+            var songID = entry.catalogID
+            if songID == nil {
+                songID = try? await client.resolveSongID(artist: entry.artist, title: entry.name)
+                if songID != nil { resolved += 1 } else { unmatched += 1 }
             }
+            // A curator can name the same song twice, and a search can land two
+            // entries on one catalogue ID; the playlist should hold it once.
+            guard let id = songID, seen.insert(id).inserted else { continue }
+            ids.append(id)
         }
-        ids += plan.knownNew.compactMap(\.catalogID)
-        ids += plan.newArtist.compactMap(\.catalogID)
         return ResolvedMix(songIDs: ids, familiarResolved: resolved, familiarUnmatched: unmatched)
     }
 }

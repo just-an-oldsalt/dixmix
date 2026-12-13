@@ -106,11 +106,20 @@ enum Config {
     }
 
     /// Discovery-engine tuning (ported from `discover.py`).
+    ///
+    /// These are deliberately tuned for **breadth over depth**. The original
+    /// values (5 seeds × 8 catalogue gaps, 8 similar artists × 2 songs) built a
+    /// pool that was large but shallow: on the 2026-W31 run the `known_new`
+    /// pools held 16–43 candidates drawn from only **4–5 distinct artists**,
+    /// in contiguous per-seed blocks. No selection strategy can produce a varied
+    /// lane from a pool like that — the variety has to exist in the candidates
+    /// before anything downstream can pick it. Asking a few artists for a lot of
+    /// songs each is the wrong shape; ask many artists for a few songs each.
     enum Discovery {
-        static let seedsPerMix = 5
-        static let topSongsPerSeed = 8       // catalogue-gap songs per known artist
+        static let seedsPerMix = 12
+        static let topSongsPerSeed = 3       // catalogue-gap songs per known artist
         static let latestTracksPerSeed = 2   // tracks from each known artist's newest release
-        static let similarPerMix = 8         // new-to-you artists picked per mix
+        static let similarPerMix = 16        // new-to-you artists picked per mix
         static let songsPerSimilar = 2       // top songs pulled per new-to-you artist
         static let similarLookup = 12        // similar artists fetched per seed for voting
 
