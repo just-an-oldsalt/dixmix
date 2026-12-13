@@ -8,27 +8,24 @@ enum Config {
         return trimmed.isEmpty ? nil : trimmed
     }
 
-    static var teamID: String { env("DIXMIX_TEAM_ID") ?? "" }
-    static var keyID: String { env("DIXMIX_KEY_ID") ?? "" }
     static var storefront: String { env("DIXMIX_STOREFRONT") ?? "us" }
     static let apiBase = "https://api.music.apple.com"
     static let devTokenTTLDays = 180
 
-    static var privateKeyPath: String {
-        NSString(string: env("DIXMIX_KEY_PATH") ?? "~/.config/dixmix/AuthKey.p8")
-            .expandingTildeInPath
+    /// Resolved publisher credentials for the developer token (env overrides bundled release).
+    static func musicKitCredentials() throws -> MusicKitCredentials {
+        switch MusicKitCredentialResolver.resolve(
+            environment: ProcessInfo.processInfo.environment,
+            bundled: BundledMusicKit.snapshot
+        ) {
+        case .success(let creds):
+            return creds
+        case .failure(let error):
+            throw error
+        }
     }
 
     static func requireCredentials() throws {
-        var missing: [String] = []
-        if teamID.isEmpty { missing.append("DIXMIX_TEAM_ID (Apple developer Team ID)") }
-        if keyID.isEmpty { missing.append("DIXMIX_KEY_ID (MusicKit key ID)") }
-        guard missing.isEmpty else {
-            throw DixmixError(
-                code: "credentials_missing",
-                message: "Not configured: \(missing.joined(separator: ", ")). "
-                    + "Set them in the environment; see the README."
-            )
-        }
+        _ = try musicKitCredentials()
     }
 }

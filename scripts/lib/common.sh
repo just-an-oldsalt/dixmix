@@ -3,7 +3,7 @@
 set -euo pipefail
 
 DIXMIX_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-DIXMIX_CLI_VERSION_FILE="$DIXMIX_ROOT/Sources/dixmix/Commands/Dixmix.swift"
+DIXMIX_CLI_VERSION_FILE="$DIXMIX_ROOT/Sources/DixmixLib/Commands/Dixmix.swift"
 DIXMIX_INFO_PLIST="$DIXMIX_ROOT/Info.plist"
 GITHUB_REPO="${DIXMIX_GITHUB_REPO:-just-an-oldsalt/dixmix}"
 

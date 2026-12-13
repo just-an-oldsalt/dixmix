@@ -8,7 +8,7 @@ End users should install the **[signed release](https://github.com/just-an-oldsa
 - Xcode command-line tools (Swift 6)
 - A **MusicKit key** from [Apple Developer](https://developer.apple.com) (Team ID, Key ID, `.p8` file)
 
-Catalogue search and playlist writes go through the Apple Music API, which needs a **developer token** signed with that key. Official releases are built by the maintainer with those credentials on the build machine; you need your own when compiling locally.
+Catalogue search and playlist writes need a **developer token**. Signed **releases** embed the maintainer’s key at build time. When you compile locally, export the variables below (or run `./scripts/generate-bundled-musickit.sh` before `swift build` to mimic a release binary).
 
 ## MusicKit environment
 
@@ -35,6 +35,8 @@ codesign -s - --force ~/bin/dixmix   # ad-hoc sign for local runs
 
 ./scripts/test.sh
 ```
+
+`./scripts/test.sh` always resets `BundledMusicKit.swift` to the stub and asserts `search` returns `credentials_missing` without env vars. Unit tests cover env-vs-bundled resolution and JWT signing.
 
 ## Layout
 

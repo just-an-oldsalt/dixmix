@@ -11,10 +11,5 @@ jobs:
     runs-on: macos-14
     steps:
       - uses: actions/checkout@v4
-      - name: Swift test
-        run: swift test -v
-      - name: Release build + CLI smoke
-        run: |
-          swift build -c release
-          .build/release/dixmix --version
-          .build/release/dixmix candidates --help >/dev/null
+      - name: Test and smoke
+        run: ./scripts/test.sh

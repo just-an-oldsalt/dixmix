@@ -9,8 +9,8 @@
     <key>CFBundleExecutable</key>
     <string>dixmix</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.2.0</string>
+    <string>0.3.0</string>
     <key>NSAppleMusicUsageDescription</key>
-    <string>dixmix reads your Apple Music library play/skip stats and curates mix playlists.</string>
+    <string>dixmix reads your Apple Music library and updates playlists when your assistant asks.</string>
 </dict>
 </plist>
